@@ -1,6 +1,23 @@
-# Mini Store Order & Inventory System (Refactored Step 3: Clean naming)
+# Mini Store Order & Inventory System (Refactored Step 4: Logical organization & constants)
+
+# ---------------------------------------------------------------------------
+# 1. Configuration Constants
+# ---------------------------------------------------------------------------
+TAX_RATE = 0.18
+STANDARD_SHIPPING_FEE = 50.0
+FREE_SHIPPING_THRESHOLD = 1000.0
+REGULAR_DISCOUNT_THRESHOLD = 500.0
+POINTS_CURRENCY_STEP = 10
+DEFAULT_LOW_STOCK_THRESHOLD = 5
+
+VIP_DISCOUNT_RATE = 0.15
+GOLD_DISCOUNT_RATE = 0.10
+REGULAR_DISCOUNT_RATE = 0.05
 
 
+# ---------------------------------------------------------------------------
+# 2. Validation & Inventory Helpers
+# ---------------------------------------------------------------------------
 def validate_order(order, inventory):
     if not isinstance(order, dict) or "items" not in order or "id" not in order:
         return "bad order"
@@ -30,36 +47,52 @@ def deduct_and_bill_items(items, inventory):
     return subtotal, line_items
 
 
+def get_low_stock_alerts(inventory, threshold=DEFAULT_LOW_STOCK_THRESHOLD):
+    alerts = []
+    for sku in sorted(inventory.keys()):
+        product = inventory[sku]
+        if product["qty"] <= threshold:
+            alerts.append(f"{sku} ({product['name']}): {product['qty']} left")
+    return alerts
+
+
+# ---------------------------------------------------------------------------
+# 3. Pricing & Loyalty Calculations
+# ---------------------------------------------------------------------------
 def calculate_discount(subtotal, customer_tier):
     if customer_tier == "VIP":
-        return round(subtotal * 0.15, 2)
+        return round(subtotal * VIP_DISCOUNT_RATE, 2)
     if customer_tier == "GOLD":
-        return round(subtotal * 0.10, 2)
-    if customer_tier == "REGULAR" and subtotal >= 500:
-        return round(subtotal * 0.05, 2)
+        return round(subtotal * GOLD_DISCOUNT_RATE, 2)
+    if customer_tier == "REGULAR" and subtotal >= REGULAR_DISCOUNT_THRESHOLD:
+        return round(subtotal * REGULAR_DISCOUNT_RATE, 2)
     return 0.0
 
 
 def calculate_shipping(discounted_subtotal, customer_tier):
     if customer_tier in ("VIP", "GOLD"):
         return 0.0
-    if discounted_subtotal < 1000:
-        return 50.0
+    if discounted_subtotal < FREE_SHIPPING_THRESHOLD:
+        return STANDARD_SHIPPING_FEE
     return 0.0
 
 
 def calculate_tax(discounted_subtotal):
-    return round(discounted_subtotal * 0.18, 2)
+    return round(discounted_subtotal * TAX_RATE, 2)
 
 
 def calculate_loyalty_points(total, customer_tier):
+    base_points = int(total // POINTS_CURRENCY_STEP)
     if customer_tier == "VIP":
-        return int(total // 10) * 3
+        return base_points * 3
     if customer_tier == "GOLD":
-        return int(total // 10) * 2
-    return int(total // 10)
+        return base_points * 2
+    return base_points
 
 
+# ---------------------------------------------------------------------------
+# 4. Order & Batch Processing
+# ---------------------------------------------------------------------------
 def process_order(order, inventory, customer_tier="REGULAR"):
     validation_error = validate_order(order, inventory)
     if validation_error is not None:
@@ -88,50 +121,7 @@ def process_order(order, inventory, customer_tier="REGULAR"):
     }
 
 
-def get_low_stock_alerts(inventory, threshold=5):
-    alerts = []
-    for sku in sorted(inventory.keys()):
-        product = inventory[sku]
-        if product["qty"] <= threshold:
-            alerts.append(f"{sku} ({product['name']}): {product['qty']} left")
-    return alerts
-
-
-def find_top_customer(customer_totals):
-    top_customer = None
-    highest_total = -1.0
-    for customer_name, amount_spent in customer_totals.items():
-        if amount_spent > highest_total:
-            highest_total = amount_spent
-            top_customer = customer_name
-    return top_customer, highest_total
-
-
-def format_store_report(
-    processed_orders,
-    errors,
-    total_revenue,
-    total_discounts,
-    total_tax,
-    top_customer,
-    highest_total,
-    low_stock_alerts,
-):
-    report_lines = [
-        "=== STORE REPORT ===",
-        f"Processed: {len(processed_orders)} | Failed: {len(errors)}",
-        f"Revenue: {total_revenue:.2f} | Discounts: {total_discounts:.2f} | Tax: {total_tax:.2f}",
-    ]
-    if top_customer is not None:
-        report_lines.append(f"Top Customer: {top_customer} ({highest_total:.2f})")
-    if low_stock_alerts:
-        report_lines.append("Low Stock Alerts:")
-        for alert in low_stock_alerts:
-            report_lines.append(f" - {alert}")
-    return "\n".join(report_lines)
-
-
-def process_order_batch(orders, inventory, low_stock_threshold=5):
+def process_order_batch(orders, inventory, low_stock_threshold=DEFAULT_LOW_STOCK_THRESHOLD):
     processed_orders = []
     errors = []
     total_revenue = 0.0
@@ -182,6 +172,43 @@ def process_order_batch(orders, inventory, low_stock_threshold=5):
     }
 
 
+# ---------------------------------------------------------------------------
+# 5. Reporting & Demo Runner
+# ---------------------------------------------------------------------------
+def find_top_customer(customer_totals):
+    top_customer = None
+    highest_total = -1.0
+    for customer_name, amount_spent in customer_totals.items():
+        if amount_spent > highest_total:
+            highest_total = amount_spent
+            top_customer = customer_name
+    return top_customer, highest_total
+
+
+def format_store_report(
+    processed_orders,
+    errors,
+    total_revenue,
+    total_discounts,
+    total_tax,
+    top_customer,
+    highest_total,
+    low_stock_alerts,
+):
+    report_lines = [
+        "=== STORE REPORT ===",
+        f"Processed: {len(processed_orders)} | Failed: {len(errors)}",
+        f"Revenue: {total_revenue:.2f} | Discounts: {total_discounts:.2f} | Tax: {total_tax:.2f}",
+    ]
+    if top_customer is not None:
+        report_lines.append(f"Top Customer: {top_customer} ({highest_total:.2f})")
+    if low_stock_alerts:
+        report_lines.append("Low Stock Alerts:")
+        for alert in low_stock_alerts:
+            report_lines.append(f" - {alert}")
+    return "\n".join(report_lines)
+
+
 def run_store_demo():
     inventory = {
         "KB1": {"name": "Keyboard", "price": 450.0, "qty": 10},
@@ -197,16 +224,18 @@ def run_store_demo():
     print(summary["report_text"])
 
 
-# Backward-compatible aliases so existing callers continue working unchanged
+# ---------------------------------------------------------------------------
+# 6. Backward-Compatible Aliases
+# ---------------------------------------------------------------------------
 def proc_ord(o, inv, ct="REGULAR"):
     return process_order(o, inv, customer_tier=ct)
 
 
-def proc_batch(ords, inv, thr=5):
+def proc_batch(ords, inv, thr=DEFAULT_LOW_STOCK_THRESHOLD):
     return process_order_batch(ords, inv, low_stock_threshold=thr)
 
 
-def chk_stk(inv, thr=5):
+def chk_stk(inv, thr=DEFAULT_LOW_STOCK_THRESHOLD):
     return get_low_stock_alerts(inv, threshold=thr)
 
 
