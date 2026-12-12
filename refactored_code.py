@@ -8,18 +8,42 @@ preserving the exact original business behaviour.
 from typing import Any, Dict, List, Optional, Tuple
 
 # ---------------------------------------------------------------------------
-# 1. Configuration Constants
+# 1. Configuration Constants & Tier Rules
 # ---------------------------------------------------------------------------
 TAX_RATE = 0.18
 STANDARD_SHIPPING_FEE = 50.0
 FREE_SHIPPING_THRESHOLD = 1000.0
-REGULAR_DISCOUNT_THRESHOLD = 500.0
 POINTS_CURRENCY_STEP = 10
 DEFAULT_LOW_STOCK_THRESHOLD = 5
 
-VIP_DISCOUNT_RATE = 0.15
-GOLD_DISCOUNT_RATE = 0.10
-REGULAR_DISCOUNT_RATE = 0.05
+# Single source of truth for customer tier benefits (preserves original rules).
+TIER_RULES: Dict[str, Dict[str, Any]] = {
+    "VIP": {
+        "discount_rate": 0.15,
+        "min_discount_subtotal": 0.0,
+        "free_shipping": True,
+        "points_multiplier": 3,
+    },
+    "GOLD": {
+        "discount_rate": 0.10,
+        "min_discount_subtotal": 0.0,
+        "free_shipping": True,
+        "points_multiplier": 2,
+    },
+    "REGULAR": {
+        "discount_rate": 0.05,
+        "min_discount_subtotal": 500.0,
+        "free_shipping": False,
+        "points_multiplier": 1,
+    },
+}
+
+DEFAULT_TIER_RULE: Dict[str, Any] = {
+    "discount_rate": 0.0,
+    "min_discount_subtotal": 0.0,
+    "free_shipping": False,
+    "points_multiplier": 1,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -70,35 +94,35 @@ def get_low_stock_alerts(
     threshold: int = DEFAULT_LOW_STOCK_THRESHOLD,
 ) -> List[str]:
     """Return sorted alert strings for SKUs whose stock is at or below threshold."""
-    alerts: List[str] = []
-    for sku in sorted(inventory.keys()):
-        product = inventory[sku]
-        if product["qty"] <= threshold:
-            alerts.append(f"{sku} ({product['name']}): {product['qty']} left")
-    return alerts
+    return [
+        f"{sku} ({inventory[sku]['name']}): {inventory[sku]['qty']} left"
+        for sku in sorted(inventory.keys())
+        if inventory[sku]["qty"] <= threshold
+    ]
 
 
 # ---------------------------------------------------------------------------
 # 3. Pricing & Loyalty Calculations
 # ---------------------------------------------------------------------------
+def get_tier_rule(customer_tier: str) -> Dict[str, Any]:
+    """Return pricing and loyalty rules for a customer tier."""
+    return TIER_RULES.get(customer_tier, DEFAULT_TIER_RULE)
+
+
 def calculate_discount(subtotal: float, customer_tier: str) -> float:
     """Compute the tier-based discount amount rounded to 2 decimal places."""
-    if customer_tier == "VIP":
-        return round(subtotal * VIP_DISCOUNT_RATE, 2)
-    if customer_tier == "GOLD":
-        return round(subtotal * GOLD_DISCOUNT_RATE, 2)
-    if customer_tier == "REGULAR" and subtotal >= REGULAR_DISCOUNT_THRESHOLD:
-        return round(subtotal * REGULAR_DISCOUNT_RATE, 2)
+    rule = get_tier_rule(customer_tier)
+    if subtotal >= rule["min_discount_subtotal"] and rule["discount_rate"] > 0:
+        return round(subtotal * rule["discount_rate"], 2)
     return 0.0
 
 
 def calculate_shipping(discounted_subtotal: float, customer_tier: str) -> float:
-    """Compute shipping fee; VIP/GOLD and qualifying subtotals ship free."""
-    if customer_tier in ("VIP", "GOLD"):
+    """Compute shipping fee; qualifying tiers and subtotals ship free."""
+    rule = get_tier_rule(customer_tier)
+    if rule["free_shipping"] or discounted_subtotal >= FREE_SHIPPING_THRESHOLD:
         return 0.0
-    if discounted_subtotal < FREE_SHIPPING_THRESHOLD:
-        return STANDARD_SHIPPING_FEE
-    return 0.0
+    return STANDARD_SHIPPING_FEE
 
 
 def calculate_tax(discounted_subtotal: float) -> float:
@@ -108,12 +132,9 @@ def calculate_tax(discounted_subtotal: float) -> float:
 
 def calculate_loyalty_points(total: float, customer_tier: str) -> int:
     """Compute loyalty points earned based on final order total and tier."""
+    rule = get_tier_rule(customer_tier)
     base_points = int(total // POINTS_CURRENCY_STEP)
-    if customer_tier == "VIP":
-        return base_points * 3
-    if customer_tier == "GOLD":
-        return base_points * 2
-    return base_points
+    return base_points * rule["points_multiplier"]
 
 
 # ---------------------------------------------------------------------------
@@ -215,13 +236,10 @@ def process_order_batch(
 # ---------------------------------------------------------------------------
 def find_top_customer(customer_totals: Dict[str, float]) -> Tuple[Optional[str], float]:
     """Identify the highest-spending customer and their total spend."""
-    top_customer: Optional[str] = None
-    highest_total = -1.0
-    for customer_name, amount_spent in customer_totals.items():
-        if amount_spent > highest_total:
-            highest_total = amount_spent
-            top_customer = customer_name
-    return top_customer, highest_total
+    if not customer_totals:
+        return None, -1.0
+    top_customer = max(customer_totals, key=lambda name: customer_totals[name])
+    return top_customer, customer_totals[top_customer]
 
 
 def format_store_report(
@@ -244,8 +262,7 @@ def format_store_report(
         report_lines.append(f"Top Customer: {top_customer} ({highest_total:.2f})")
     if low_stock_alerts:
         report_lines.append("Low Stock Alerts:")
-        for alert in low_stock_alerts:
-            report_lines.append(f" - {alert}")
+        report_lines.extend(f" - {alert}" for alert in low_stock_alerts)
     return "\n".join(report_lines)
 
 

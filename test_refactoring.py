@@ -203,6 +203,37 @@ class CleanRefactoredApiTests(unittest.TestCase):
         self.assertEqual(order_result["tot"], 1153.45)
         self.assertEqual(refactored_code.get_low_stock_alerts(inv, threshold=5), ["MS2 (Mouse): 3 left"])
 
+    def test_unknown_tier_and_empty_batch_edge_cases(self):
+        inv = make_sample_inventory()
+        unknown_tier_result = refactored_code.process_order(
+            {"id": 301, "customer": "Guest", "items": [{"sku": "KB1", "qty": 2}]},
+            inv,
+            customer_tier="SILVER",
+        )
+        self.assertEqual(unknown_tier_result["disc"], 0.0)
+        self.assertEqual(unknown_tier_result["ship"], 50.0)
+        self.assertEqual(unknown_tier_result["pts"], int(unknown_tier_result["tot"] // 10))
+
+        empty_batch = refactored_code.process_order_batch([], make_sample_inventory())
+        self.assertEqual(empty_batch["processed"], [])
+        self.assertEqual(empty_batch["errors"], [])
+        self.assertIsNone(empty_batch["top_customer"])
+        self.assertEqual(empty_batch["revenue"], 0.0)
+
+        # Verify identical output between original_code and refactored_code on full demo batch
+        orig_inv = make_sample_inventory()
+        ref_inv = make_sample_inventory()
+        sample_orders = [
+            {"id": 101, "customer": "Asha", "tier": "VIP", "items": [{"sku": "KB1", "qty": 2}, {"sku": "MS2", "qty": 1}]},
+            {"id": 102, "customer": "Vikram", "tier": "REGULAR", "items": [{"sku": "HD3", "qty": 2}]},
+            {"id": 103, "customer": "Neha", "tier": "GOLD", "items": [{"sku": "MS2", "qty": 10}]},
+        ]
+        self.assertEqual(
+            original_code.proc_batch(sample_orders, orig_inv),
+            refactored_code.process_order_batch(sample_orders, ref_inv),
+        )
+        self.assertEqual(orig_inv, ref_inv)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
