@@ -11,6 +11,7 @@ import unittest
 from contextlib import redirect_stdout
 
 import original_code
+import refactored_code
 
 
 def make_sample_inventory():
@@ -166,6 +167,12 @@ class BaselineBehaviorTests(unittest.TestCase):
         self.assertIn("Revenue: 1557.45 | Discounts: 172.50 | Tax: 229.95", output)
         self.assertIn("Top Customer: Asha (1153.45)", output)
         self.assertIn(" - MS2 (Mouse): 3 left", output)
+
+
+class RefactoredBehaviorTests(BaselineBehaviorTests):
+    """Runs the exact baseline test suite against refactored_code.py."""
+
+    target_module = refactored_code
 
 
 if __name__ == "__main__":
