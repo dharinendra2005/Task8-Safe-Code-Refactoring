@@ -1,4 +1,4 @@
-# Mini Store Order & Inventory System (Refactored Step 1: Extract repeated validation & stock checks)
+# Mini Store Order & Inventory System (Refactored Step 2: Split large functions)
 
 
 def validate_order(o, inv):
@@ -16,43 +16,60 @@ def validate_order(o, inv):
     return None
 
 
-def proc_ord(o, inv, ct="REGULAR"):
-    err = validate_order(o, inv)
-    if err is not None:
-        return {"ok": False, "err": err}
+def deduct_and_bill_items(items, inv):
     s = 0.0
     lines = []
-    for itm in o["items"]:
+    for itm in items:
         p = inv[itm["sku"]]["price"]
         q = itm["qty"]
         lt = round(p * q, 2)
         s = round(s + lt, 2)
         inv[itm["sku"]]["qty"] = inv[itm["sku"]]["qty"] - q
         lines.append(inv[itm["sku"]]["name"] + " x" + str(q) + " = " + f"{lt:.2f}")
-    d = 0.0
+    return s, lines
+
+
+def calc_disc(s, ct):
     if ct == "VIP":
-        d = round(s * 0.15, 2)
-    elif ct == "GOLD":
-        d = round(s * 0.10, 2)
-    elif ct == "REGULAR":
-        if s >= 500:
-            d = round(s * 0.05, 2)
-    sub_d = round(s - d, 2)
-    sh = 0.0
+        return round(s * 0.15, 2)
+    if ct == "GOLD":
+        return round(s * 0.10, 2)
+    if ct == "REGULAR" and s >= 500:
+        return round(s * 0.05, 2)
+    return 0.0
+
+
+def calc_ship(sub_d, ct):
     if ct == "VIP" or ct == "GOLD":
-        sh = 0.0
-    else:
-        if sub_d < 1000:
-            sh = 50.0
-    tx = round(sub_d * 0.18, 2)
-    tot = round(sub_d + tx + sh, 2)
-    pts = 0
+        return 0.0
+    if sub_d < 1000:
+        return 50.0
+    return 0.0
+
+
+def calc_tax(sub_d):
+    return round(sub_d * 0.18, 2)
+
+
+def calc_pts(tot, ct):
     if ct == "VIP":
-        pts = int(tot // 10) * 3
-    elif ct == "GOLD":
-        pts = int(tot // 10) * 2
-    else:
-        pts = int(tot // 10)
+        return int(tot // 10) * 3
+    if ct == "GOLD":
+        return int(tot // 10) * 2
+    return int(tot // 10)
+
+
+def proc_ord(o, inv, ct="REGULAR"):
+    err = validate_order(o, inv)
+    if err is not None:
+        return {"ok": False, "err": err}
+    s, lines = deduct_and_bill_items(o["items"], inv)
+    d = calc_disc(s, ct)
+    sub_d = round(s - d, 2)
+    sh = calc_ship(sub_d, ct)
+    tx = calc_tax(sub_d)
+    tot = round(sub_d + tx + sh, 2)
+    pts = calc_pts(tot, ct)
     return {
         "ok": True,
         "id": o["id"],
@@ -76,6 +93,31 @@ def chk_stk(inv, thr=5):
     return low
 
 
+def find_top_cust(cust_tot):
+    top_c = None
+    top_v = -1.0
+    for cn, val in cust_tot.items():
+        if val > top_v:
+            top_v = val
+            top_c = cn
+    return top_c, top_v
+
+
+def build_rpt_text(res_list, errs, rev, tot_disc, tot_tx, top_c, top_v, low):
+    rpt = [
+        "=== STORE REPORT ===",
+        "Processed: " + str(len(res_list)) + " | Failed: " + str(len(errs)),
+        "Revenue: " + f"{rev:.2f}" + " | Discounts: " + f"{tot_disc:.2f}" + " | Tax: " + f"{tot_tx:.2f}",
+    ]
+    if top_c is not None:
+        rpt.append("Top Customer: " + top_c + " (" + f"{top_v:.2f}" + ")")
+    if len(low) > 0:
+        rpt.append("Low Stock Alerts:")
+        for x in low:
+            rpt.append(" - " + x)
+    return "\n".join(rpt)
+
+
 def proc_batch(ords, inv, thr=5):
     res_list = []
     errs = []
@@ -85,41 +127,20 @@ def proc_batch(ords, inv, thr=5):
     cust_tot = {}
     for o in ords:
         ct = o.get("tier", "REGULAR")
-        err = validate_order(o, inv)
-        if err is not None:
-            order_id = o["id"] if isinstance(o, dict) and "id" in o and "items" in o else None
-            errs.append({"id": order_id, "err": err})
-            continue
         r = proc_ord(o, inv, ct)
         if not r["ok"]:
-            errs.append({"id": o["id"], "err": r["err"]})
+            order_id = o["id"] if isinstance(o, dict) and "id" in o and "items" in o else None
+            errs.append({"id": order_id, "err": r["err"]})
             continue
         res_list.append(r)
         rev = round(rev + r["tot"], 2)
         tot_disc = round(tot_disc + r["disc"], 2)
         tot_tx = round(tot_tx + r["tax"], 2)
         cn = r["cust"]
-        if cn in cust_tot:
-            cust_tot[cn] = round(cust_tot[cn] + r["tot"], 2)
-        else:
-            cust_tot[cn] = r["tot"]
+        cust_tot[cn] = round(cust_tot.get(cn, 0.0) + r["tot"], 2)
     low = chk_stk(inv, thr)
-    top_c = None
-    top_v = -1.0
-    for cn, val in cust_tot.items():
-        if val > top_v:
-            top_v = val
-            top_c = cn
-    rpt = []
-    rpt.append("=== STORE REPORT ===")
-    rpt.append("Processed: " + str(len(res_list)) + " | Failed: " + str(len(errs)))
-    rpt.append("Revenue: " + f"{rev:.2f}" + " | Discounts: " + f"{tot_disc:.2f}" + " | Tax: " + f"{tot_tx:.2f}")
-    if top_c is not None:
-        rpt.append("Top Customer: " + top_c + " (" + f"{top_v:.2f}" + ")")
-    if len(low) > 0:
-        rpt.append("Low Stock Alerts:")
-        for x in low:
-            rpt.append(" - " + x)
+    top_c, top_v = find_top_cust(cust_tot)
+    report_text = build_rpt_text(res_list, errs, rev, tot_disc, tot_tx, top_c, top_v, low)
     return {
         "processed": res_list,
         "errors": errs,
@@ -128,7 +149,7 @@ def proc_batch(ords, inv, thr=5):
         "tax": tot_tx,
         "top_customer": top_c,
         "low_stock": low,
-        "report_text": "\n".join(rpt),
+        "report_text": report_text,
     }
 
 
