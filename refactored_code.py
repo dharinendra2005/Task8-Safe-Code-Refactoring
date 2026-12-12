@@ -1,4 +1,11 @@
-# Mini Store Order & Inventory System (Refactored Step 4: Logical organization & constants)
+"""Mini Store Order & Inventory System (Refactored).
+
+Safely refactored from `original_code.py` in controlled, test-verified steps
+to improve modularity, naming, readability, and maintainability while
+preserving the exact original business behaviour.
+"""
+
+from typing import Any, Dict, List, Optional, Tuple
 
 # ---------------------------------------------------------------------------
 # 1. Configuration Constants
@@ -18,11 +25,16 @@ REGULAR_DISCOUNT_RATE = 0.05
 # ---------------------------------------------------------------------------
 # 2. Validation & Inventory Helpers
 # ---------------------------------------------------------------------------
-def validate_order(order, inventory):
+def validate_order(order: Any, inventory: Dict[str, Dict[str, Any]]) -> Optional[str]:
+    """Validate order structure and inventory availability without mutating stock.
+
+    Returns an error string if invalid, or None if the order is valid.
+    """
     if not isinstance(order, dict) or "items" not in order or "id" not in order:
         return "bad order"
     if len(order["items"]) == 0:
         return "empty items"
+
     for item in order["items"]:
         if "sku" not in item or "qty" not in item or item["qty"] <= 0:
             return "bad item"
@@ -34,9 +46,14 @@ def validate_order(order, inventory):
     return None
 
 
-def deduct_and_bill_items(items, inventory):
+def deduct_and_bill_items(
+    items: List[Dict[str, Any]],
+    inventory: Dict[str, Dict[str, Any]],
+) -> Tuple[float, List[str]]:
+    """Deduct validated quantities from inventory and build formatted line items."""
     subtotal = 0.0
-    line_items = []
+    line_items: List[str] = []
+
     for item in items:
         product = inventory[item["sku"]]
         quantity = item["qty"]
@@ -44,11 +61,16 @@ def deduct_and_bill_items(items, inventory):
         subtotal = round(subtotal + line_total, 2)
         product["qty"] -= quantity
         line_items.append(f"{product['name']} x{quantity} = {line_total:.2f}")
+
     return subtotal, line_items
 
 
-def get_low_stock_alerts(inventory, threshold=DEFAULT_LOW_STOCK_THRESHOLD):
-    alerts = []
+def get_low_stock_alerts(
+    inventory: Dict[str, Dict[str, Any]],
+    threshold: int = DEFAULT_LOW_STOCK_THRESHOLD,
+) -> List[str]:
+    """Return sorted alert strings for SKUs whose stock is at or below threshold."""
+    alerts: List[str] = []
     for sku in sorted(inventory.keys()):
         product = inventory[sku]
         if product["qty"] <= threshold:
@@ -59,7 +81,8 @@ def get_low_stock_alerts(inventory, threshold=DEFAULT_LOW_STOCK_THRESHOLD):
 # ---------------------------------------------------------------------------
 # 3. Pricing & Loyalty Calculations
 # ---------------------------------------------------------------------------
-def calculate_discount(subtotal, customer_tier):
+def calculate_discount(subtotal: float, customer_tier: str) -> float:
+    """Compute the tier-based discount amount rounded to 2 decimal places."""
     if customer_tier == "VIP":
         return round(subtotal * VIP_DISCOUNT_RATE, 2)
     if customer_tier == "GOLD":
@@ -69,7 +92,8 @@ def calculate_discount(subtotal, customer_tier):
     return 0.0
 
 
-def calculate_shipping(discounted_subtotal, customer_tier):
+def calculate_shipping(discounted_subtotal: float, customer_tier: str) -> float:
+    """Compute shipping fee; VIP/GOLD and qualifying subtotals ship free."""
     if customer_tier in ("VIP", "GOLD"):
         return 0.0
     if discounted_subtotal < FREE_SHIPPING_THRESHOLD:
@@ -77,11 +101,13 @@ def calculate_shipping(discounted_subtotal, customer_tier):
     return 0.0
 
 
-def calculate_tax(discounted_subtotal):
+def calculate_tax(discounted_subtotal: float) -> float:
+    """Compute GST tax on the discounted subtotal."""
     return round(discounted_subtotal * TAX_RATE, 2)
 
 
-def calculate_loyalty_points(total, customer_tier):
+def calculate_loyalty_points(total: float, customer_tier: str) -> int:
+    """Compute loyalty points earned based on final order total and tier."""
     base_points = int(total // POINTS_CURRENCY_STEP)
     if customer_tier == "VIP":
         return base_points * 3
@@ -93,7 +119,13 @@ def calculate_loyalty_points(total, customer_tier):
 # ---------------------------------------------------------------------------
 # 4. Order & Batch Processing
 # ---------------------------------------------------------------------------
-def process_order(order, inventory, customer_tier="REGULAR"):
+def process_order(
+    order: Any,
+    inventory: Dict[str, Dict[str, Any]],
+    customer_tier: str = "REGULAR",
+) -> Dict[str, Any]:
+    """Validate, deduct stock, and price a single customer order."""
+    # Validate all items up front so failed orders never partially deduct inventory.
     validation_error = validate_order(order, inventory)
     if validation_error is not None:
         return {"ok": False, "err": validation_error}
@@ -121,15 +153,21 @@ def process_order(order, inventory, customer_tier="REGULAR"):
     }
 
 
-def process_order_batch(orders, inventory, low_stock_threshold=DEFAULT_LOW_STOCK_THRESHOLD):
-    processed_orders = []
-    errors = []
+def process_order_batch(
+    orders: List[Any],
+    inventory: Dict[str, Dict[str, Any]],
+    low_stock_threshold: int = DEFAULT_LOW_STOCK_THRESHOLD,
+) -> Dict[str, Any]:
+    """Process a batch of orders and return totals, errors, and formatted report."""
+    processed_orders: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
     total_revenue = 0.0
     total_discounts = 0.0
     total_tax = 0.0
-    customer_totals = {}
+    customer_totals: Dict[str, float] = {}
 
     for order in orders:
+        # Read tier before delegating to preserve exact baseline AttributeError on non-dicts.
         customer_tier = order.get("tier", "REGULAR")
         order_result = process_order(order, inventory, customer_tier=customer_tier)
         if not order_result["ok"]:
@@ -175,8 +213,9 @@ def process_order_batch(orders, inventory, low_stock_threshold=DEFAULT_LOW_STOCK
 # ---------------------------------------------------------------------------
 # 5. Reporting & Demo Runner
 # ---------------------------------------------------------------------------
-def find_top_customer(customer_totals):
-    top_customer = None
+def find_top_customer(customer_totals: Dict[str, float]) -> Tuple[Optional[str], float]:
+    """Identify the highest-spending customer and their total spend."""
+    top_customer: Optional[str] = None
     highest_total = -1.0
     for customer_name, amount_spent in customer_totals.items():
         if amount_spent > highest_total:
@@ -186,15 +225,16 @@ def find_top_customer(customer_totals):
 
 
 def format_store_report(
-    processed_orders,
-    errors,
-    total_revenue,
-    total_discounts,
-    total_tax,
-    top_customer,
-    highest_total,
-    low_stock_alerts,
-):
+    processed_orders: List[Dict[str, Any]],
+    errors: List[Dict[str, Any]],
+    total_revenue: float,
+    total_discounts: float,
+    total_tax: float,
+    top_customer: Optional[str],
+    highest_total: float,
+    low_stock_alerts: List[str],
+) -> str:
+    """Build a human-readable summary report for a processed batch."""
     report_lines = [
         "=== STORE REPORT ===",
         f"Processed: {len(processed_orders)} | Failed: {len(errors)}",
@@ -209,7 +249,8 @@ def format_store_report(
     return "\n".join(report_lines)
 
 
-def run_store_demo():
+def run_store_demo() -> None:
+    """Execute a sample 3-order store run and print the summary report."""
     inventory = {
         "KB1": {"name": "Keyboard", "price": 450.0, "qty": 10},
         "MS2": {"name": "Mouse", "price": 250.0, "qty": 4},
@@ -227,19 +268,27 @@ def run_store_demo():
 # ---------------------------------------------------------------------------
 # 6. Backward-Compatible Aliases
 # ---------------------------------------------------------------------------
-def proc_ord(o, inv, ct="REGULAR"):
+def proc_ord(o: Any, inv: Dict[str, Dict[str, Any]], ct: str = "REGULAR") -> Dict[str, Any]:
+    """Backward-compatible wrapper for `process_order`."""
     return process_order(o, inv, customer_tier=ct)
 
 
-def proc_batch(ords, inv, thr=DEFAULT_LOW_STOCK_THRESHOLD):
+def proc_batch(
+    ords: List[Any],
+    inv: Dict[str, Dict[str, Any]],
+    thr: int = DEFAULT_LOW_STOCK_THRESHOLD,
+) -> Dict[str, Any]:
+    """Backward-compatible wrapper for `process_order_batch`."""
     return process_order_batch(ords, inv, low_stock_threshold=thr)
 
 
-def chk_stk(inv, thr=DEFAULT_LOW_STOCK_THRESHOLD):
+def chk_stk(inv: Dict[str, Dict[str, Any]], thr: int = DEFAULT_LOW_STOCK_THRESHOLD) -> List[str]:
+    """Backward-compatible wrapper for `get_low_stock_alerts`."""
     return get_low_stock_alerts(inv, threshold=thr)
 
 
-def run_app():
+def run_app() -> None:
+    """Backward-compatible wrapper for `run_store_demo`."""
     run_store_demo()
 
 
