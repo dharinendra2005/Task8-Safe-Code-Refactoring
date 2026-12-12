@@ -175,5 +175,34 @@ class RefactoredBehaviorTests(BaselineBehaviorTests):
     target_module = refactored_code
 
 
+class CleanRefactoredApiTests(unittest.TestCase):
+    """Tests the clean named functions introduced in refactored_code.py."""
+
+    def test_clean_pricing_helpers(self):
+        self.assertEqual(refactored_code.calculate_discount(1000.0, "VIP"), 150.0)
+        self.assertEqual(refactored_code.calculate_discount(500.0, "GOLD"), 50.0)
+        self.assertEqual(refactored_code.calculate_discount(500.0, "REGULAR"), 25.0)
+        self.assertEqual(refactored_code.calculate_discount(499.99, "REGULAR"), 0.0)
+
+        self.assertEqual(refactored_code.calculate_shipping(200.0, "VIP"), 0.0)
+        self.assertEqual(refactored_code.calculate_shipping(200.0, "GOLD"), 0.0)
+        self.assertEqual(refactored_code.calculate_shipping(999.99, "REGULAR"), 50.0)
+        self.assertEqual(refactored_code.calculate_shipping(1000.0, "REGULAR"), 0.0)
+
+        self.assertEqual(refactored_code.calculate_tax(100.0), 18.0)
+        self.assertEqual(refactored_code.calculate_loyalty_points(1153.45, "VIP"), 345)
+
+    def test_clean_order_and_batch_names(self):
+        inv = make_sample_inventory()
+        order_result = refactored_code.process_order(
+            {"id": 101, "customer": "Asha", "items": [{"sku": "KB1", "qty": 2}, {"sku": "MS2", "qty": 1}]},
+            inv,
+            customer_tier="VIP",
+        )
+        self.assertTrue(order_result["ok"])
+        self.assertEqual(order_result["tot"], 1153.45)
+        self.assertEqual(refactored_code.get_low_stock_alerts(inv, threshold=5), ["MS2 (Mouse): 3 left"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

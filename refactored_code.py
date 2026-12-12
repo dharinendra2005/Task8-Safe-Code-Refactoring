@@ -1,172 +1,218 @@
-# Mini Store Order & Inventory System (Refactored Step 2: Split large functions)
+# Mini Store Order & Inventory System (Refactored Step 3: Clean naming)
 
 
-def validate_order(o, inv):
-    if not isinstance(o, dict) or "items" not in o or "id" not in o:
+def validate_order(order, inventory):
+    if not isinstance(order, dict) or "items" not in order or "id" not in order:
         return "bad order"
-    if len(o["items"]) == 0:
+    if len(order["items"]) == 0:
         return "empty items"
-    for itm in o["items"]:
-        if "sku" not in itm or "qty" not in itm or itm["qty"] <= 0:
+    for item in order["items"]:
+        if "sku" not in item or "qty" not in item or item["qty"] <= 0:
             return "bad item"
-        if itm["sku"] not in inv:
-            return "missing sku: " + str(itm["sku"])
-        if inv[itm["sku"]]["qty"] < itm["qty"]:
-            return "no stock: " + str(itm["sku"])
+        sku = item["sku"]
+        if sku not in inventory:
+            return f"missing sku: {sku}"
+        if inventory[sku]["qty"] < item["qty"]:
+            return f"no stock: {sku}"
     return None
 
 
-def deduct_and_bill_items(items, inv):
-    s = 0.0
-    lines = []
-    for itm in items:
-        p = inv[itm["sku"]]["price"]
-        q = itm["qty"]
-        lt = round(p * q, 2)
-        s = round(s + lt, 2)
-        inv[itm["sku"]]["qty"] = inv[itm["sku"]]["qty"] - q
-        lines.append(inv[itm["sku"]]["name"] + " x" + str(q) + " = " + f"{lt:.2f}")
-    return s, lines
+def deduct_and_bill_items(items, inventory):
+    subtotal = 0.0
+    line_items = []
+    for item in items:
+        product = inventory[item["sku"]]
+        quantity = item["qty"]
+        line_total = round(product["price"] * quantity, 2)
+        subtotal = round(subtotal + line_total, 2)
+        product["qty"] -= quantity
+        line_items.append(f"{product['name']} x{quantity} = {line_total:.2f}")
+    return subtotal, line_items
 
 
-def calc_disc(s, ct):
-    if ct == "VIP":
-        return round(s * 0.15, 2)
-    if ct == "GOLD":
-        return round(s * 0.10, 2)
-    if ct == "REGULAR" and s >= 500:
-        return round(s * 0.05, 2)
+def calculate_discount(subtotal, customer_tier):
+    if customer_tier == "VIP":
+        return round(subtotal * 0.15, 2)
+    if customer_tier == "GOLD":
+        return round(subtotal * 0.10, 2)
+    if customer_tier == "REGULAR" and subtotal >= 500:
+        return round(subtotal * 0.05, 2)
     return 0.0
 
 
-def calc_ship(sub_d, ct):
-    if ct == "VIP" or ct == "GOLD":
+def calculate_shipping(discounted_subtotal, customer_tier):
+    if customer_tier in ("VIP", "GOLD"):
         return 0.0
-    if sub_d < 1000:
+    if discounted_subtotal < 1000:
         return 50.0
     return 0.0
 
 
-def calc_tax(sub_d):
-    return round(sub_d * 0.18, 2)
+def calculate_tax(discounted_subtotal):
+    return round(discounted_subtotal * 0.18, 2)
 
 
-def calc_pts(tot, ct):
-    if ct == "VIP":
-        return int(tot // 10) * 3
-    if ct == "GOLD":
-        return int(tot // 10) * 2
-    return int(tot // 10)
+def calculate_loyalty_points(total, customer_tier):
+    if customer_tier == "VIP":
+        return int(total // 10) * 3
+    if customer_tier == "GOLD":
+        return int(total // 10) * 2
+    return int(total // 10)
 
 
-def proc_ord(o, inv, ct="REGULAR"):
-    err = validate_order(o, inv)
-    if err is not None:
-        return {"ok": False, "err": err}
-    s, lines = deduct_and_bill_items(o["items"], inv)
-    d = calc_disc(s, ct)
-    sub_d = round(s - d, 2)
-    sh = calc_ship(sub_d, ct)
-    tx = calc_tax(sub_d)
-    tot = round(sub_d + tx + sh, 2)
-    pts = calc_pts(tot, ct)
+def process_order(order, inventory, customer_tier="REGULAR"):
+    validation_error = validate_order(order, inventory)
+    if validation_error is not None:
+        return {"ok": False, "err": validation_error}
+
+    subtotal, line_items = deduct_and_bill_items(order["items"], inventory)
+    discount = calculate_discount(subtotal, customer_tier)
+    discounted_subtotal = round(subtotal - discount, 2)
+    shipping_fee = calculate_shipping(discounted_subtotal, customer_tier)
+    tax = calculate_tax(discounted_subtotal)
+    total = round(discounted_subtotal + tax + shipping_fee, 2)
+    loyalty_points = calculate_loyalty_points(total, customer_tier)
+
     return {
         "ok": True,
-        "id": o["id"],
-        "cust": o.get("customer", "Guest"),
-        "tier": ct,
-        "lines": lines,
-        "sub": s,
-        "disc": d,
-        "ship": sh,
-        "tax": tx,
-        "tot": tot,
-        "pts": pts,
+        "id": order["id"],
+        "cust": order.get("customer", "Guest"),
+        "tier": customer_tier,
+        "lines": line_items,
+        "sub": subtotal,
+        "disc": discount,
+        "ship": shipping_fee,
+        "tax": tax,
+        "tot": total,
+        "pts": loyalty_points,
     }
 
 
-def chk_stk(inv, thr=5):
-    low = []
-    for k in sorted(inv.keys()):
-        if inv[k]["qty"] <= thr:
-            low.append(k + " (" + inv[k]["name"] + "): " + str(inv[k]["qty"]) + " left")
-    return low
+def get_low_stock_alerts(inventory, threshold=5):
+    alerts = []
+    for sku in sorted(inventory.keys()):
+        product = inventory[sku]
+        if product["qty"] <= threshold:
+            alerts.append(f"{sku} ({product['name']}): {product['qty']} left")
+    return alerts
 
 
-def find_top_cust(cust_tot):
-    top_c = None
-    top_v = -1.0
-    for cn, val in cust_tot.items():
-        if val > top_v:
-            top_v = val
-            top_c = cn
-    return top_c, top_v
+def find_top_customer(customer_totals):
+    top_customer = None
+    highest_total = -1.0
+    for customer_name, amount_spent in customer_totals.items():
+        if amount_spent > highest_total:
+            highest_total = amount_spent
+            top_customer = customer_name
+    return top_customer, highest_total
 
 
-def build_rpt_text(res_list, errs, rev, tot_disc, tot_tx, top_c, top_v, low):
-    rpt = [
+def format_store_report(
+    processed_orders,
+    errors,
+    total_revenue,
+    total_discounts,
+    total_tax,
+    top_customer,
+    highest_total,
+    low_stock_alerts,
+):
+    report_lines = [
         "=== STORE REPORT ===",
-        "Processed: " + str(len(res_list)) + " | Failed: " + str(len(errs)),
-        "Revenue: " + f"{rev:.2f}" + " | Discounts: " + f"{tot_disc:.2f}" + " | Tax: " + f"{tot_tx:.2f}",
+        f"Processed: {len(processed_orders)} | Failed: {len(errors)}",
+        f"Revenue: {total_revenue:.2f} | Discounts: {total_discounts:.2f} | Tax: {total_tax:.2f}",
     ]
-    if top_c is not None:
-        rpt.append("Top Customer: " + top_c + " (" + f"{top_v:.2f}" + ")")
-    if len(low) > 0:
-        rpt.append("Low Stock Alerts:")
-        for x in low:
-            rpt.append(" - " + x)
-    return "\n".join(rpt)
+    if top_customer is not None:
+        report_lines.append(f"Top Customer: {top_customer} ({highest_total:.2f})")
+    if low_stock_alerts:
+        report_lines.append("Low Stock Alerts:")
+        for alert in low_stock_alerts:
+            report_lines.append(f" - {alert}")
+    return "\n".join(report_lines)
 
 
-def proc_batch(ords, inv, thr=5):
-    res_list = []
-    errs = []
-    rev = 0.0
-    tot_disc = 0.0
-    tot_tx = 0.0
-    cust_tot = {}
-    for o in ords:
-        ct = o.get("tier", "REGULAR")
-        r = proc_ord(o, inv, ct)
-        if not r["ok"]:
-            order_id = o["id"] if isinstance(o, dict) and "id" in o and "items" in o else None
-            errs.append({"id": order_id, "err": r["err"]})
+def process_order_batch(orders, inventory, low_stock_threshold=5):
+    processed_orders = []
+    errors = []
+    total_revenue = 0.0
+    total_discounts = 0.0
+    total_tax = 0.0
+    customer_totals = {}
+
+    for order in orders:
+        customer_tier = order.get("tier", "REGULAR")
+        order_result = process_order(order, inventory, customer_tier=customer_tier)
+        if not order_result["ok"]:
+            order_id = order["id"] if isinstance(order, dict) and "id" in order and "items" in order else None
+            errors.append({"id": order_id, "err": order_result["err"]})
             continue
-        res_list.append(r)
-        rev = round(rev + r["tot"], 2)
-        tot_disc = round(tot_disc + r["disc"], 2)
-        tot_tx = round(tot_tx + r["tax"], 2)
-        cn = r["cust"]
-        cust_tot[cn] = round(cust_tot.get(cn, 0.0) + r["tot"], 2)
-    low = chk_stk(inv, thr)
-    top_c, top_v = find_top_cust(cust_tot)
-    report_text = build_rpt_text(res_list, errs, rev, tot_disc, tot_tx, top_c, top_v, low)
+
+        processed_orders.append(order_result)
+        total_revenue = round(total_revenue + order_result["tot"], 2)
+        total_discounts = round(total_discounts + order_result["disc"], 2)
+        total_tax = round(total_tax + order_result["tax"], 2)
+
+        customer_name = order_result["cust"]
+        customer_totals[customer_name] = round(
+            customer_totals.get(customer_name, 0.0) + order_result["tot"], 2
+        )
+
+    low_stock_alerts = get_low_stock_alerts(inventory, threshold=low_stock_threshold)
+    top_customer, highest_total = find_top_customer(customer_totals)
+    report_text = format_store_report(
+        processed_orders,
+        errors,
+        total_revenue,
+        total_discounts,
+        total_tax,
+        top_customer,
+        highest_total,
+        low_stock_alerts,
+    )
+
     return {
-        "processed": res_list,
-        "errors": errs,
-        "revenue": rev,
-        "discounts": tot_disc,
-        "tax": tot_tx,
-        "top_customer": top_c,
-        "low_stock": low,
+        "processed": processed_orders,
+        "errors": errors,
+        "revenue": total_revenue,
+        "discounts": total_discounts,
+        "tax": total_tax,
+        "top_customer": top_customer,
+        "low_stock": low_stock_alerts,
         "report_text": report_text,
     }
 
 
-def run_app():
-    inv = {
+def run_store_demo():
+    inventory = {
         "KB1": {"name": "Keyboard", "price": 450.0, "qty": 10},
         "MS2": {"name": "Mouse", "price": 250.0, "qty": 4},
         "HD3": {"name": "HDMI Cable", "price": 150.0, "qty": 12},
     }
-    ords = [
+    sample_orders = [
         {"id": 101, "customer": "Asha", "tier": "VIP", "items": [{"sku": "KB1", "qty": 2}, {"sku": "MS2", "qty": 1}]},
         {"id": 102, "customer": "Vikram", "tier": "REGULAR", "items": [{"sku": "HD3", "qty": 2}]},
         {"id": 103, "customer": "Neha", "tier": "GOLD", "items": [{"sku": "MS2", "qty": 10}]},
     ]
-    out = proc_batch(ords, inv)
-    print(out["report_text"])
+    summary = process_order_batch(sample_orders, inventory)
+    print(summary["report_text"])
+
+
+# Backward-compatible aliases so existing callers continue working unchanged
+def proc_ord(o, inv, ct="REGULAR"):
+    return process_order(o, inv, customer_tier=ct)
+
+
+def proc_batch(ords, inv, thr=5):
+    return process_order_batch(ords, inv, low_stock_threshold=thr)
+
+
+def chk_stk(inv, thr=5):
+    return get_low_stock_alerts(inv, threshold=thr)
+
+
+def run_app():
+    run_store_demo()
 
 
 if __name__ == "__main__":
-    run_app()
+    run_store_demo()
